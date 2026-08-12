@@ -194,12 +194,14 @@
       return reAuthPromise;
     }
 
-    function showReAuthBanner() {
+    function showReAuthBanner(message) {
       const c = document.getElementById('reAuthContainer');
       if (!c) return;
-      if (document.getElementById('reAuthBanner')) return;
+      // A custom message always re-renders (the guard would otherwise skip
+      // re-attaching the click listener to the freshly injected banner)
+      if (!message && document.getElementById('reAuthBanner')) return;
       c.innerHTML = `<div class="session-banner" id="reAuthBanner">
-        <div class="session-banner-text">Session expired — click here to reconnect</div>
+        <div class="session-banner-text">${message || 'Session expired — click here to reconnect'}</div>
       </div>`;
       document.getElementById('reAuthBanner').addEventListener('click', async () => {
         c.innerHTML = `<div class="session-banner">
@@ -207,10 +209,7 @@
         </div>`;
         // Timeout after 30 seconds
         const timeout = setTimeout(() => {
-          c.innerHTML = `<div class="session-banner" id="reAuthBanner">
-            <div class="session-banner-text">Reconnection timed out — click to try again</div>
-          </div>`;
-          showReAuthBanner(); // Re-attach click listener
+          showReAuthBanner('Reconnection timed out — click to try again');
         }, 30000);
         const result = await sendMsg({ type: 'startAuth' });
         clearTimeout(timeout);
@@ -232,7 +231,7 @@
     }
 
     async function fetchEventsForCalendar(calendarId, timeMin, timeMax) {
-      if (!authToken) return [];
+      if (!authToken) return { items: [], authFailed: false };
       const params = new URLSearchParams({
         timeMin: timeMin.toISOString(),
         timeMax: timeMax.toISOString(),
@@ -2020,6 +2019,16 @@
       prPollInterval = setInterval(fetchPRReviews, 2 * 60 * 1000);
     }
 
+    async function startGitHubIfConnected() {
+      if (!githubToken) return;
+      if (!githubUsername) {
+        const valid = await validateGitHubToken();
+        if (!valid) return;
+      }
+      await fetchPRReviews();
+      startPRPolling();
+    }
+
     function renderAll() {
       renderCalendarFilter(); renderDaySummary(); renderMeetingWarning();
       renderMiniCalendar(); renderNextMeeting(); renderTimeline();
@@ -2032,9 +2041,11 @@
       const result = await fetchAllEvents(tMin, tMax);
 
       if (result.ok) {
-        // Successful fetch — update events (even if empty = genuinely empty calendar)
+        // Successful fetch — update events and cache, even if empty (a genuinely
+        // empty calendar must clear stale cached events, or background alarms
+        // keep notifying about deleted meetings)
         events = result.events;
-        if (events.length) cacheEventsToStorage(events);
+        cacheEventsToStorage(events);
       }
       // On failure, keep cached events but they may be stale
 
@@ -2108,16 +2119,7 @@
         if (authToken) {
           showScreen('mainContent');
           refreshInterval = setInterval(loadEvents, 5 * 60 * 1000);
-          // Start GitHub PR polling if connected
-          if (githubToken) {
-            if (githubUsername) {
-              await fetchPRReviews();
-              startPRPolling();
-            } else {
-              const valid = await validateGitHubToken();
-              if (valid) { await fetchPRReviews(); startPRPolling(); }
-            }
-          }
+          await startGitHubIfConnected();
         }
         return;
       }
@@ -2125,15 +2127,7 @@
       showScreen('authScreen');
 
       // Start GitHub PR polling even without Google auth (they are independent)
-      if (githubToken) {
-        if (githubUsername) {
-          await fetchPRReviews();
-          startPRPolling();
-        } else {
-          const valid = await validateGitHubToken();
-          if (valid) { await fetchPRReviews(); startPRPolling(); }
-        }
-      }
+      await startGitHubIfConnected();
     }
 
     // ---- Event Listeners ----

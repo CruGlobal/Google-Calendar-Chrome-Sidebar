@@ -2,6 +2,10 @@
 const WORKER_URL = 'https://auth-token-exchange.dr-bizz.workers.dev';
 let _refreshPromise = null;
 
+// Auth tabs currently handled by an active startOAuthFlow() listener, so the
+// top-level fallback listener below doesn't double-handle the same completion.
+const activeAuthTabs = new Set();
+
 // ---- SIDE PANEL SETUP ----
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
 
@@ -12,8 +16,15 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
     } catch (e) {}
   }
 
-  // Catch OAuth completion if service worker restarted during auth flow
-  if (changeInfo.url && changeInfo.url.includes('/auth/complete')) {
+  // Catch OAuth completion if the service worker restarted during the auth flow
+  // (activeAuthTabs is empty after a restart, so this takes over). Only trust
+  // the worker's own /auth/complete URL — session tokens from any other origin
+  // must be ignored.
+  if (
+    changeInfo.url &&
+    changeInfo.url.startsWith(`${WORKER_URL}/auth/complete`) &&
+    !activeAuthTabs.has(tabId)
+  ) {
     try {
       const resultUrl = new URL(changeInfo.url);
       const sessionToken = resultUrl.searchParams.get('session_token');
@@ -228,6 +239,10 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
             requireInteraction: minutesUntil <= 2
           };
 
+          if (event.hangoutLink) {
+            notifOptions.buttons = [{ title: 'Join Meeting' }, { title: 'Dismiss' }];
+          }
+
           chrome.notifications.create(notifKey, notifOptions);
         }
 
@@ -326,7 +341,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
 
   if (alarm.name === 'checkPRs') {
     try {
-      const data = await chrome.storage.local.get(['githubSessionToken', 'githubUsername', 'cachedPRs', 'prCacheTime', 'notifiedPRKeys', 'enabledPRRepos']);
+      const data = await chrome.storage.local.get(['githubSessionToken', 'githubUsername', 'cachedPRs', 'prCacheTime', 'notifiedPRKeys', 'enabledPRRepos', 'seenPRIds']);
       if (!data.githubSessionToken || !data.githubUsername) {
         return;
       }
@@ -354,7 +369,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
 
       if (response.status === 401) {
         await revokeSession('github');
-        await chrome.storage.local.remove(['cachedPRs', 'prCacheTime', 'notifiedPRKeys']);
+        await chrome.storage.local.remove(['cachedPRs', 'prCacheTime', 'notifiedPRKeys', 'seenPRIds']);
         return;
       }
 
@@ -383,8 +398,12 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
       // Detect new review requests
       const oldIds = new Set((data.cachedPRs || []).map(pr => pr.id));
       const notifiedKeys = new Set(data.notifiedPRKeys || []);
+      // PRs that previously requested review and then left the list (the user
+      // reviewed them) — if one reappears, it's a re-review request.
+      const seenPRIds = new Set(data.seenPRIds || []);
       const enabledRepos = data.enabledPRRepos ? new Set(data.enabledPRRepos) : null;
       let notifiedChanged = false;
+      let seenChanged = false;
 
       for (const pr of newPRs) {
         // Respect repo filter
@@ -393,8 +412,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
         }
 
         if (!oldIds.has(pr.id) && !notifiedKeys.has(`pr::${pr.id}`)) {
-          const oldPR = (data.cachedPRs || []).find(p => p.id === pr.id);
-          const isReReview = oldPR ? oldPR.isReReview : false;
+          const isReReview = seenPRIds.has(pr.id);
 
           const notifOptions = {
             type: 'basic',
@@ -411,7 +429,8 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
         }
       }
 
-      // Cleanup: remove notified keys for PRs no longer requesting review
+      // Cleanup: remove notified keys for PRs no longer requesting review,
+      // remembering them so a reappearance is flagged as a re-review
       const currentIds = new Set(newPRs.map(pr => pr.id));
       for (const key of notifiedKeys) {
         if (key.startsWith('pr::')) {
@@ -419,8 +438,16 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
           if (!currentIds.has(prId)) {
             notifiedKeys.delete(key);
             notifiedChanged = true;
+            seenPRIds.add(prId);
+            seenChanged = true;
           }
         }
+      }
+
+      // Cap seenPRIds growth (Sets iterate in insertion order — drop oldest)
+      while (seenPRIds.size > 500) {
+        seenPRIds.delete(seenPRIds.values().next().value);
+        seenChanged = true;
       }
 
       // Merge new lightweight data with existing enriched cache
@@ -431,6 +458,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
 
       const updates = { cachedPRs: mergedPRs, prCacheTime: Date.now() };
       if (notifiedChanged) updates.notifiedPRKeys = [...notifiedKeys];
+      if (seenChanged) updates.seenPRIds = [...seenPRIds];
       await chrome.storage.local.set(updates);
 
     } catch (e) {
@@ -520,7 +548,10 @@ function startOAuthFlow(provider) {
         return;
       }
 
+      activeAuthTabs.add(tab.id);
+
       function cleanup() {
+        activeAuthTabs.delete(tab.id);
         chrome.tabs.onUpdated.removeListener(urlListener);
         chrome.tabs.onRemoved.removeListener(tabCloseListener);
         clearTimeout(timer);
@@ -692,7 +723,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === 'disconnectGitHub') {
     (async () => {
       await revokeSession('github');
-      await chrome.storage.local.remove(['cachedPRs', 'prCacheTime', 'notifiedPRKeys']);
+      await chrome.storage.local.remove(['cachedPRs', 'prCacheTime', 'notifiedPRKeys', 'seenPRIds']);
       sendResponse({ success: true });
     })();
     return true;

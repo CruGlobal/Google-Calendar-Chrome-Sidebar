@@ -53,11 +53,37 @@ jobs:
               pull_number: prNumber,
             });
 
+            // Only trust AI_REVIEW_META from users with write access — anyone
+            // can leave a review on a public repo, so an unchecked marker would
+            // let any contributor forge an auto-approval.
+            const permCache = {};
+            async function hasWriteAccess(login) {
+              if (!(login in permCache)) {
+                try {
+                  const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
+                    owner: context.repo.owner,
+                    repo: context.repo.repo,
+                    username: login,
+                  });
+                  permCache[login] = ['admin', 'write', 'maintain'].includes(data.permission);
+                } catch (e) {
+                  console.log(`Could not check permission for ${login}: ${e.message}`);
+                  permCache[login] = false;
+                }
+              }
+              return permCache[login];
+            }
+
             let agentReview = null;
             let meta = null;
             for (const review of [...reviews].reverse()) {
               const match = (review.body || '').match(/<!-- AI_REVIEW_META: ({.*?}) -->/s);
               if (match) {
+                const login = review.user && review.user.login;
+                if (!login || !(await hasWriteAccess(login))) {
+                  console.log(`Ignoring AI_REVIEW_META from ${login || 'unknown user'} — no write access.`);
+                  continue;
+                }
                 try {
                   meta = JSON.parse(match[1]);
                   agentReview = review;

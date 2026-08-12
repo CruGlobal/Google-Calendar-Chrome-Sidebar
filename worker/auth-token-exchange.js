@@ -1,11 +1,16 @@
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
 
-    // Derive CORS origin from the request — only allow chrome-extension:// origins
+    // Derive CORS origin from the request — only allow chrome-extension:// origins.
+    // When EXTENSION_ID is set (comma-separated IDs), only those extensions are
+    // allowed; empty means any extension, since unpacked installs get a
+    // per-machine ID until the extension ships with a pinned key.
+    const allowedExtIds = (env.EXTENSION_ID || '').split(',').map(s => s.trim()).filter(Boolean);
     const requestOrigin = request.headers.get('Origin') || '';
     const corsOrigin = requestOrigin.startsWith('chrome-extension://')
+      && (allowedExtIds.length === 0 || allowedExtIds.includes(requestOrigin.slice('chrome-extension://'.length)))
       ? requestOrigin
       : null;
 
@@ -29,6 +34,10 @@ export default {
       || getCookie(request, 'ext_id')
       || (corsOrigin ? corsOrigin.replace('chrome-extension://', '') : null);
 
+    if (allowedExtIds.length && extId && !allowedExtIds.includes(extId)) {
+      return new Response('Forbidden: unknown extension ID', { status: 403 });
+    }
+
     // Route table
     const routes = {
       '/google/auth': handleGoogleAuth,
@@ -50,7 +59,7 @@ export default {
     }
 
     try {
-      return await handler(request, url, env, corsOrigin, extId);
+      return await handler(request, url, env, corsOrigin, extId, ctx);
     } catch (e) {
       return Response.json({ error: 'Internal error' }, {
         status: 500,
@@ -148,7 +157,7 @@ async function handleAuthComplete(_request, url) {
  * Wraps a POST-only handler: validates method, parses JSON body, adds CORS.
  */
 function handlePost(handler) {
-  return async (request, url, env, corsOrigin, extId) => {
+  return async (request, url, env, corsOrigin, extId, ctx) => {
     if (request.method !== 'POST') {
       return new Response('Method not allowed', {
         status: 405,
@@ -170,7 +179,7 @@ function handlePost(handler) {
       });
     }
 
-    const result = await handler(body, request, url, env);
+    const result = await handler(body, request, url, env, ctx);
     return new Response(result.body, {
       status: result.status,
       headers: {
@@ -304,20 +313,27 @@ async function handleGoogleRefresh(body, _request, _url, env) {
     }),
   });
 
-  if (!tokenRes.ok) {
-    return Response.json({ error: 'Token refresh failed' }, { status: 502, headers: new Headers() });
-  }
+  // Google returns error details with a non-2xx status (e.g. 400 invalid_grant),
+  // so parse the body before deciding — checking tokenRes.ok first would make
+  // the invalid_grant handling unreachable.
+  let tokenData = null;
+  try { tokenData = await tokenRes.json(); } catch {}
 
-  const tokenData = await tokenRes.json();
-
-  if (tokenData.error) {
+  if (tokenData && tokenData.error) {
     if (tokenData.error === 'invalid_grant') {
+      // Grant revoked upstream — delete the dead session and return 401 so the
+      // extension clears its local session instead of retrying forever.
       await env.AUTH_TOKENS.delete(`google:${session_token}`);
+      return Response.json({ error: 'invalid_grant' }, { status: 401, headers: new Headers() });
     }
     return Response.json({ error: tokenData.error_description || tokenData.error }, {
       status: 400,
       headers: new Headers(),
     });
+  }
+
+  if (!tokenRes.ok || !tokenData) {
+    return Response.json({ error: 'Token refresh failed' }, { status: 502, headers: new Headers() });
   }
 
   return Response.json({
@@ -433,7 +449,7 @@ async function handleGitHubRetrieve(body, _request, _url, env) {
 // Revoke Route
 // ---------------------------------------------------------------------------
 
-async function handleRevoke(body, _request, _url, env) {
+async function handleRevoke(body, _request, _url, env, ctx) {
   const { session_token, provider } = body;
   if (!session_token || !provider) {
     return Response.json({ error: 'Missing session_token or provider' }, {
@@ -453,10 +469,14 @@ async function handleRevoke(body, _request, _url, env) {
     if (stored) {
       const { refreshToken } = JSON.parse(stored);
       if (refreshToken) {
-        fetch(`https://oauth2.googleapis.com/revoke?token=${refreshToken}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        }).catch(() => {});
+        // waitUntil keeps the revocation alive after the response returns —
+        // a bare fetch would be cancelled by the runtime.
+        ctx.waitUntil(
+          fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(refreshToken)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          }).catch(() => {})
+        );
       }
     }
   }

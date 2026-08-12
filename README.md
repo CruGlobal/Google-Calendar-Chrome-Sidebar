@@ -35,7 +35,7 @@ A Chrome/Brave/Edge extension that displays your Google Calendar in the browser'
 
 Chrome Web Store updates can take up to 2 weeks to approve, so loading from source gets you the latest features immediately.
 
-1. Clone this repository: `git clone https://github.com/dr-bizz/Google-Calendar-Chrome-Sidebar.git`
+1. Clone this repository: `git clone https://github.com/CruGlobal/Google-Calendar-Chrome-Sidebar.git`
 2. Open `chrome://extensions` (or `brave://extensions` / `edge://extensions`)
 3. Enable **Developer mode** (top-right toggle)
 4. Click **Load unpacked** and select the cloned folder
