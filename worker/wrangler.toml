@@ -2,6 +2,13 @@ name = "auth-token-exchange"
 main = "auth-token-exchange.js"
 compatibility_date = "2024-01-01"
 
+[vars]
+# Comma-separated Chrome extension ID(s) allowed to call this worker.
+# Empty = accept any chrome-extension:// origin (needed while unpacked installs
+# have per-machine IDs). Set this once the extension has a pinned ID
+# (manifest "key" or Chrome Web Store).
+EXTENSION_ID = ""
+
 [[kv_namespaces]]
 binding = "AUTH_TOKENS"
 id = "a640ce8168ba4668a0b0a8fea257b49e"
