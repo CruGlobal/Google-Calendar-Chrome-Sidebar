@@ -4,7 +4,13 @@
 - Runtime: Node.js 20.x or 22.x. Handler: `lambda.handler`. Package: zip of `backend/` (no node_modules needed — zero dependencies; AWS SDK v3 comes from the runtime).
 - Front with a Function URL or API Gateway HTTP API using **payload format v2** (the adapter depends on v2's `rawPath`/`cookies` fields).
 - Memory 256 MB, timeout 15 s is ample (all routes are single upstream HTTP calls).
-- Domain: `https://calendar-auth.cru.org` → the Function URL / API. TLS via ACM.
+- Domain: Lambda Function URLs don't support custom domains natively, so prefer
+  **API Gateway HTTP API (payload format v2) with a custom domain** (`https://calendar-auth.cru.org`,
+  TLS via ACM) as the primary path — it maps directly to the Lambda with v2 payloads
+  and needs no extra header handling.
+  **Warning:** if a Function URL is fronted with CloudFront instead, the distribution
+  MUST forward all headers — including `Cookie` and `Origin` — and disable caching,
+  or the OAuth state-cookie checks and the extension's CORS POSTs will fail.
 
 ## Environment variables
 | Name | Value | Source |

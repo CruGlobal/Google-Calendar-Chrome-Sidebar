@@ -1,6 +1,7 @@
 // ---- CONFIG ----
 const WORKER_URL = 'https://calendar-auth.cru.org';
 let _refreshPromise = null;
+let _ghRetrievePromise = null;
 
 // Auth tabs currently handled by an active startOAuthFlow() listener, so the
 // top-level fallback listener below doesn't double-handle the same completion.
@@ -101,7 +102,21 @@ async function _doRefreshGoogleToken() {
   }
 }
 
+// Concurrent callers (the getGitHubToken message and the checkPRs alarm can
+// both fire close together) must share one in-flight request — the backend
+// rotates GitHub refresh tokens on use, so racing two refreshes can brick the
+// session. Single service-worker instance, so this dedup fully closes the race.
 async function retrieveGitHubToken() {
+  if (_ghRetrievePromise) return _ghRetrievePromise;
+  _ghRetrievePromise = _doRetrieveGitHubToken();
+  try {
+    return await _ghRetrievePromise;
+  } finally {
+    _ghRetrievePromise = null;
+  }
+}
+
+async function _doRetrieveGitHubToken() {
   const data = await chrome.storage.local.get(['githubSessionToken']);
   if (!data.githubSessionToken) {
     return null;

@@ -117,6 +117,12 @@ export async function handleGitHubRetrieve(body, _request, _url, env) {
   }
 
   const updated = tokenBundle(tokenData, stored.createdAt);
+  if (!tokenData.refresh_token) {
+    // Some refresh responses omit the (unrotated) refresh_token — keep the
+    // previous one rather than storing undefined/NaN and bricking the session.
+    updated.refreshToken = stored.refreshToken;
+    updated.refreshTokenExpiresAt = stored.refreshTokenExpiresAt;
+  }
   await env.vault.put(key, updated, SESSION_TTL_SECONDS);
   return json({ access_token: updated.accessToken });
 }

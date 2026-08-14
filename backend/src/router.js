@@ -31,9 +31,15 @@ export async function handleRequest(request, env) {
 
   // GET auth routes carry the extension ID via query param / cookie;
   // POST routes derive it from the Origin header.
-  const extId = url.searchParams.get('ext_id')
+  let extId = url.searchParams.get('ext_id')
     || getCookieHeaderValue(request, 'ext_id')
     || (corsOrigin ? corsOrigin.replace('chrome-extension://', '') : null);
+
+  // Reject malformed values before they get interpolated into a Set-Cookie
+  // header downstream (e.g. an encoded `;` used to inject cookie attributes).
+  if (extId && !/^[a-zA-Z0-9-]{1,64}$/.test(extId)) {
+    extId = null;
+  }
 
   if (allowedExtIds.length && extId && !allowedExtIds.includes(extId)) {
     return new Response('Forbidden: unknown extension ID', { status: 403 });
@@ -61,6 +67,7 @@ export async function handleRequest(request, env) {
   try {
     return await handler(request, url, env, corsOrigin, extId);
   } catch (e) {
+    console.error('[router] Unhandled error:', e);
     return Response.json({ error: 'Internal error' }, {
       status: 500,
       headers: corsOrigin ? { 'Access-Control-Allow-Origin': corsOrigin } : {},

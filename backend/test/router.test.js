@@ -46,6 +46,14 @@ test('EXTENSION_ID allowlist: unknown ext_id query param rejected with 403', asy
   assert.equal(res.status, 403);
 });
 
+test('malformed ext_id (cookie-attribute injection attempt) is rejected as missing', async () => {
+  const res = await handleRequest(
+    new Request(`${BASE}/google/auth?ext_id=abc%3B%20Max-Age%3D0`), env());
+  assert.equal(res.status, 400);
+  const cookies = res.headers.getSetCookie ? res.headers.getSetCookie() : [];
+  assert.ok(!cookies.some(c => c.includes('Max-Age=0')));
+});
+
 test('unknown route returns 404', async () => {
   const res = await handleRequest(new Request(`${BASE}/nope`), env());
   assert.equal(res.status, 404);

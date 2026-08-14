@@ -93,6 +93,19 @@ test('github/retrieve: near-expiry token is refreshed and rotated bundle stored'
   assert.equal(stored.refreshToken, 'rt-new'); // rotation persisted
 });
 
+test('github/retrieve: refresh response missing refresh_token keeps old refresh token', async () => {
+  globalThis.fetch = async () => Response.json({ access_token: 'at-new', expires_in: 28800 });
+  const e = env();
+  await e.vault.put('github:s1', STALE, 7776000);
+  const res = await handleRequest(postJson('/github/retrieve', { session_token: 's1' }), e);
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).access_token, 'at-new');
+  const stored = await e.vault.get('github:s1');
+  assert.equal(stored.accessToken, 'at-new');
+  assert.equal(stored.refreshToken, 'rt-old'); // fell back to previous refresh token
+  assert.equal(stored.refreshTokenExpiresAt, STALE.refreshTokenExpiresAt);
+});
+
 test('github/retrieve: bad_refresh_token deletes session and returns 401', async () => {
   globalThis.fetch = async () => Response.json({ error: 'bad_refresh_token' });
   const e = env();

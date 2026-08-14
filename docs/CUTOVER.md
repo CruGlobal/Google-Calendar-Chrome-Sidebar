@@ -9,7 +9,9 @@ Sequence matters. Do not skip ahead.
 - [ ] End-to-end test with an unpacked extension build from the migration branch:
       Google sign-in, GitHub connect, PRs listed (private CruGlobal repo included),
       sign-out removes the Google grant, disconnect removes the GitHub App grant
-      (check github.com/settings/apps/authorizations).
+      (check github.com/settings/apps/authorizations). Also verify disconnect ALSO
+      removes the grant after >8h idle (expired access token path — the backend
+      must refresh before revoking, not just silently fail the grant DELETE).
 
 ## Stage 2 — Ship
 - [ ] Merge the migration branch (extension now points at calendar-auth.cru.org).

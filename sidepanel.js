@@ -356,14 +356,32 @@
     // ---- GitHub PR API ----
     async function githubFetch(url) {
       if (!githubToken) return { ok: false, status: 0 };
+
+      const doFetch = (token) => fetch(url, {
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Accept': 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+        },
+      });
+
       try {
-        const response = await fetch(url, {
-          headers: {
-            'Authorization': `Bearer ${githubToken}`,
-            'Accept': 'application/vnd.github+json',
-            'X-GitHub-Api-Version': '2022-11-28',
-          },
-        });
+        let response = await doFetch(githubToken);
+
+        if (response.status === 401) {
+          // Backend tokens now expire after ~8h and are refreshed transparently
+          // server-side. A 401 here may just mean our cached token is stale, so
+          // re-request one before treating this as fatal — only disconnect if
+          // the retry with a fresh token also 401s (background.js already
+          // clears state itself if the session is truly dead).
+          const staleToken = githubToken;
+          const refreshed = await sendMsg({ type: 'getGitHubToken' });
+          if (refreshed && refreshed.token && refreshed.token !== staleToken) {
+            githubToken = refreshed.token;
+            response = await doFetch(githubToken);
+          }
+        }
+
         if (response.status === 401) {
           githubToken = null;
           githubUsername = null;
