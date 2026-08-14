@@ -1,5 +1,5 @@
 // ---- CONFIG ----
-const WORKER_URL = 'https://auth-token-exchange.dr-bizz.workers.dev';
+const WORKER_URL = 'https://calendar-auth.cru.org';
 let _refreshPromise = null;
 
 // Auth tabs currently handled by an active startOAuthFlow() listener, so the
