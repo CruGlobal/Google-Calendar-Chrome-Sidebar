@@ -61,7 +61,7 @@ test('github/callback: missing refresh_token fails loudly (App misconfigured)', 
   const res = await handleRequest(new Request(
     `${BASE}/github/callback?state=s&code=c`,
     { headers: { Cookie: 'github_oauth_state=s; ext_id=abc' } }), env());
-  assert.match(decodeURIComponent(res.headers.get('Location')),
+  assert.match(new URL(res.headers.get('Location')).searchParams.get('error'),
     /Expire user authorization tokens/);
 });
 

@@ -39,7 +39,7 @@ test('google/callback: state mismatch redirects to /auth/complete with error', a
     `${BASE}/google/callback?state=x&code=c`,
     { headers: { Cookie: 'google_oauth_state=y; ext_id=abc' } }), env());
   assert.equal(res.status, 302);
-  assert.match(res.headers.get('Location'), /error=State%20mismatch/);
+  assert.match(res.headers.get('Location'), /error=State\+mismatch/);
 });
 
 test('google/callback: stores refresh token in vault and redirects with session token', async () => {

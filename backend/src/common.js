@@ -14,9 +14,7 @@ export function escapeHtml(str) {
 // Redirect to /auth/complete with params in the query string; the extension
 // watches tab URLs for this redirect and extracts the session token from it.
 export function authComplete(url, params) {
-  const query = Object.entries(params)
-    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
-    .join('&');
+  const query = new URLSearchParams(params).toString();
   return new Response(null, {
     status: 302,
     headers: { Location: `${url.origin}/auth/complete?${query}` },
