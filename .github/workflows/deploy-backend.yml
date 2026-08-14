@@ -2,21 +2,16 @@ name: Deploy Backend
 
 # Builds backend/ into a Lambda container image, pushes it to the ECR repo
 # managed by cru-terraform (applications/calendar-auth/aws.tf), and flips the
-# target function's image. Hand-wired because the backend lives in this repo
-# rather than a cru-deploy template app repo.
+# function's image. Hand-wired because the backend lives in this repo rather
+# than a cru-deploy template app repo. Single environment — no stage.
 #
 # Required repository variable:
 #   AWS_DEPLOY_ROLE_ARN — IAM role assumable via GitHub OIDC with permissions
-#   to push to the calendar-auth ECR repo and update the calendar-auth-* Lambdas.
+#   to push to the calendar-auth ECR repo and update the calendar-auth-prod-api
+#   Lambda.
 
 on:
   workflow_dispatch:
-    inputs:
-      environment:
-        description: "Target environment"
-        required: true
-        type: choice
-        options: [stage, prod]
 
 permissions:
   id-token: write
@@ -25,6 +20,7 @@ permissions:
 env:
   AWS_REGION: us-east-1
   ECR_REPOSITORY: calendar-auth
+  FUNCTION_NAME: calendar-auth-prod-api
 
 jobs:
   deploy:
@@ -50,9 +46,8 @@ jobs:
 
       - name: Build and push image
         run: |
-          # Tag prefix matches the ECR lifecycle environments (production/staging)
-          LIFECYCLE=$([ "${{ inputs.environment }}" = "prod" ] && echo production || echo staging)
-          IMAGE="${{ steps.ecr.outputs.registry }}/${ECR_REPOSITORY}:${LIFECYCLE}-${GITHUB_SHA::7}"
+          # Tag prefix matches the ECR lifecycle environment (production)
+          IMAGE="${{ steps.ecr.outputs.registry }}/${ECR_REPOSITORY}:production-${GITHUB_SHA::7}"
           docker build -t "$IMAGE" backend/
           docker push "$IMAGE"
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
@@ -60,7 +55,7 @@ jobs:
       - name: Update Lambda function
         run: |
           aws lambda update-function-code \
-            --function-name "calendar-auth-${{ inputs.environment }}-api" \
+            --function-name "$FUNCTION_NAME" \
             --image-uri "$IMAGE"
           aws lambda wait function-updated \
-            --function-name "calendar-auth-${{ inputs.environment }}-api"
+            --function-name "$FUNCTION_NAME"
