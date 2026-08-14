@@ -1,15 +1,7 @@
-import { json } from './common.js';
 import { handleAuthComplete } from './html.js';
 import { handleGoogleAuth, handleGoogleCallback, handleGoogleRefresh } from './google.js';
 import { handleGitHubAuth, handleGitHubCallback, handleGitHubRetrieve } from './github.js';
-
-// Replaced by real imports in Tasks 3-5:
-const notImplementedPost = async () => json({ error: 'Not implemented' }, 501);
-export const handlers = {
-  google: { auth: handleGoogleAuth, callback: handleGoogleCallback, refresh: handleGoogleRefresh },
-  github: { auth: handleGitHubAuth, callback: handleGitHubCallback, retrieve: handleGitHubRetrieve },
-  revoke: notImplementedPost,
-};
+import { handleRevoke } from './revoke.js';
 
 export async function handleRequest(request, env) {
   const url = new URL(request.url);
@@ -48,13 +40,13 @@ export async function handleRequest(request, env) {
   }
 
   const routes = {
-    '/google/auth': handlers.google.auth,
-    '/google/callback': handlers.google.callback,
-    '/google/refresh': handlePost(handlers.google.refresh),
-    '/github/auth': handlers.github.auth,
-    '/github/callback': handlers.github.callback,
-    '/github/retrieve': handlePost(handlers.github.retrieve),
-    '/revoke': handlePost(handlers.revoke),
+    '/google/auth': handleGoogleAuth,
+    '/google/callback': handleGoogleCallback,
+    '/google/refresh': handlePost(handleGoogleRefresh),
+    '/github/auth': handleGitHubAuth,
+    '/github/callback': handleGitHubCallback,
+    '/github/retrieve': handlePost(handleGitHubRetrieve),
+    '/revoke': handlePost(handleRevoke),
     '/auth/complete': handleAuthComplete,
   };
 
