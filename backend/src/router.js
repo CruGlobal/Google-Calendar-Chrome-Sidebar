@@ -1,11 +1,12 @@
 import { json } from './common.js';
 import { handleAuthComplete } from './html.js';
+import { handleGoogleAuth, handleGoogleCallback, handleGoogleRefresh } from './google.js';
 
 // Replaced by real imports in Tasks 3-5:
 const notImplemented = () => new Response('Not implemented', { status: 501 });
 const notImplementedPost = async () => json({ error: 'Not implemented' }, 501);
 export const handlers = {
-  google: { auth: notImplemented, callback: notImplemented, refresh: notImplementedPost },
+  google: { auth: handleGoogleAuth, callback: handleGoogleCallback, refresh: handleGoogleRefresh },
   github: { auth: notImplemented, callback: notImplemented, retrieve: notImplementedPost },
   revoke: notImplementedPost,
 };
