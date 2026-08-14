@@ -1,0 +1,61 @@
+name: Deploy Backend
+
+# Builds backend/ into a Lambda container image, pushes it to the ECR repo
+# managed by cru-terraform (applications/calendar-auth/aws.tf), and flips the
+# function's image. Hand-wired because the backend lives in this repo rather
+# than a cru-deploy template app repo. Single environment — no stage.
+#
+# Required repository variable:
+#   AWS_DEPLOY_ROLE_ARN — IAM role assumable via GitHub OIDC with permissions
+#   to push to the calendar-auth ECR repo and update the calendar-auth-prod-api
+#   Lambda.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: us-east-1
+  ECR_REPOSITORY: calendar-auth
+  FUNCTION_NAME: calendar-auth-prod-api
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run backend tests
+        working-directory: backend
+        run: node --test
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: ecr
+
+      - name: Build and push image
+        run: |
+          # Tag prefix matches the ECR lifecycle environment (production)
+          IMAGE="${{ steps.ecr.outputs.registry }}/${ECR_REPOSITORY}:production-${GITHUB_SHA::7}"
+          docker build -t "$IMAGE" backend/
+          docker push "$IMAGE"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+      - name: Update Lambda function
+        run: |
+          aws lambda update-function-code \
+            --function-name "$FUNCTION_NAME" \
+            --image-uri "$IMAGE"
+          aws lambda wait function-updated \
+            --function-name "$FUNCTION_NAME"

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Google Calendar Side Panel",
-  "version": "8.0",
+  "version": "9.0",
   "short_name": "Cal Panel",
   "description": "Always-visible Google Calendar in your browser's side panel",
   "permissions": [
@@ -14,7 +14,7 @@
   "host_permissions": [
     "https://www.googleapis.com/*",
     "https://api.github.com/*",
-    "https://auth-token-exchange.dr-bizz.workers.dev/*"
+    "https://calendar-auth.cru.org/*"
   ],
   "side_panel": {
     "default_path": "sidepanel.html"
